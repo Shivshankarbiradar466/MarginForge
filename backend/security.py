@@ -1,4 +1,4 @@
-import os, time
+import os, time, hashlib, hmac, secrets
 from collections import defaultdict, deque
 from threading import Lock
 import jwt
@@ -32,4 +32,14 @@ class Limiter:
             q.append(now)
 limiter=Limiter()
 register_limiter=Limiter()
+forgot_limiter=Limiter()
+reset_limiter=Limiter()
+def hash_reset_secret(value:str)->str:
+    return hashlib.sha256(f"{SECRET}:{value}".encode("utf-8")).hexdigest()
+def verify_reset_secret(value:str,expected_hash:str)->bool:
+    return hmac.compare_digest(hash_reset_secret(value),expected_hash)
+def generate_otp()->str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+def generate_reset_token()->str:
+    return secrets.token_urlsafe(32)
 def ip(request:Request): return request.client.host if request.client else "unknown"

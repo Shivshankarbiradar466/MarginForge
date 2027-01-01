@@ -44,7 +44,29 @@ if not st.session_state.token:
     _,center,_=st.columns([1,1.15,1])
     with center:
         st.markdown('<div class="mf-hero"><div class="mf-eyebrow">DYNAMIC PRICING & MARGIN INTELLIGENCE</div><h1>Margin<span style="color:#54e1c1">Forge</span></h1><p>Make every price a smarter business decision.</p></div>',unsafe_allow_html=True)
-        sign_in_tab,sign_up_tab=st.tabs(["Sign in","Create account"])
+        url_reset_token=st.query_params.get("reset_token","")
+        if url_reset_token:
+            with st.form("reset_from_link"):
+                st.subheader("Set a new password")
+                st.caption("Reset link detected. Choose a new password for your account.")
+                lnk_new_pw=st.text_input("New password",type="password",placeholder="Minimum 8 characters",key="link_new_password")
+                lnk_confirm_pw=st.text_input("Confirm new password",type="password",placeholder="Re-enter your new password",key="link_confirm_password")
+                lnk_submit=st.form_submit_button("Reset password",use_container_width=True)
+            if lnk_submit:
+                if len(lnk_new_pw)<8:
+                    st.warning("Password must be at least 8 characters.")
+                elif lnk_new_pw!=lnk_confirm_pw:
+                    st.warning("Passwords do not match.")
+                else:
+                    res=call("POST","/auth/reset-password",json={"method":"link","code_or_token":url_reset_token,"new_password":lnk_new_pw})
+                    if res:
+                        st.query_params.pop("reset_token",None)
+                        st.session_state.pop("forgot_preview",None)
+                        st.success(res["message"])
+            if st.button("Back to sign in",use_container_width=True,key="cancel_link_reset"):
+                st.query_params.pop("reset_token",None); st.rerun()
+            st.stop()
+        sign_in_tab,sign_up_tab,forgot_tab=st.tabs(["Sign in","Create account","Forgot password"])
         with sign_in_tab:
             with st.form("login"):
                 st.subheader("Welcome back")
@@ -81,6 +103,67 @@ if not st.session_state.token:
                     if result:
                         st.session_state.token=result["access_token"]; st.session_state.username=result["username"]; st.session_state.role=result.get("role","user"); st.session_state.last_activity=time.time(); st.rerun()
             st.caption("New accounts are created with standard user access and Argon2 password hashing.")
+        with forgot_tab:
+            with st.form("forgot_request"):
+                st.subheader("Forgot your password?")
+                reset_ident=st.text_input("Registered email or username",placeholder="you@example.com or username",key="forgot_identifier")
+                method_choice=st.radio("How would you like to reset?",["Send 6-digit OTP","Send reset link"],horizontal=True,key="forgot_method")
+                req_submit=st.form_submit_button("Send reset instructions",use_container_width=True)
+            if req_submit:
+                ident_val=reset_ident.strip()
+                method_val="otp" if "OTP" in method_choice else "link"
+                if len(ident_val)<3:
+                    st.warning("Please enter your registered email or username.")
+                else:
+                    res=call("POST","/auth/forgot-password",json={"identifier":ident_val,"method":method_val})
+                    if res:
+                        st.session_state.forgot_state={"identifier":ident_val,"method":method_val,"message":res["message"],"delivery":res.get("delivery"),"dev_preview":res.get("dev_preview"),"email_error":res.get("email_error")}
+            fstate=st.session_state.get("forgot_state")
+            if fstate:
+                st.success(fstate["message"])
+                preview=fstate.get("dev_preview")
+                if fstate.get("delivery")=="dev_preview" and preview:
+                    if fstate.get("email_error"):
+                        st.warning(f"Email delivery failed ({fstate['email_error']}). Local dev preview shown below.")
+                    else:
+                        st.info("Local dev mode (SMTP not configured in .env): use the reset credential below.")
+                    if "otp" in preview:
+                        st.code(f"OTP: {preview['otp']}",language=None)
+                    elif "reset_link" in preview:
+                        st.markdown(f"[Open reset link]({preview['reset_link']})")
+                        st.code(preview["reset_link"],language=None)
+            st.divider()
+            st.markdown("#### Reset password")
+            default_idx=0 if not fstate or fstate.get("method")=="otp" else 1
+            verify_method_label=st.radio("Reset method",["6-digit OTP","Reset link / token"],index=default_idx,horizontal=True,key="reset_verify_method")
+            verify_method="otp" if "OTP" in verify_method_label else "link"
+            with st.form("forgot_confirm"):
+                verify_ident=st.text_input("Registered email or username (required for OTP)",value=(fstate["identifier"] if fstate else ""),placeholder="you@example.com or username",key="reset_identifier")
+                code_label="6-digit OTP code" if verify_method=="otp" else "Reset link or token"
+                code_placeholder="Enter 6-digit OTP" if verify_method=="otp" else "Paste reset link or token"
+                code_or_token=st.text_input(code_label,placeholder=code_placeholder,key="reset_code_or_token")
+                rst_new_pw=st.text_input("New password",type="password",placeholder="Minimum 8 characters",key="reset_new_password")
+                rst_confirm_pw=st.text_input("Confirm new password",type="password",placeholder="Re-enter your new password",key="reset_confirm_password")
+                rst_submit=st.form_submit_button("Update password",use_container_width=True)
+            if rst_submit:
+                code_val=code_or_token.strip()
+                ident_val=verify_ident.strip()
+                if verify_method=="otp" and len(ident_val)<3:
+                    st.warning("Enter your registered email or username for OTP verification.")
+                elif len(code_val)<4:
+                    st.warning("Enter a valid OTP or reset token.")
+                elif len(rst_new_pw)<8:
+                    st.warning("New password must be at least 8 characters.")
+                elif rst_new_pw!=rst_confirm_pw:
+                    st.warning("Passwords do not match.")
+                else:
+                    payload={"method":verify_method,"code_or_token":code_val,"new_password":rst_new_pw}
+                    if verify_method=="otp": payload["identifier"]=ident_val
+                    res=call("POST","/auth/reset-password",json=payload)
+                    if res:
+                        st.session_state.pop("forgot_state",None)
+                        st.success(res["message"])
+            st.caption("Configure SMTP_HOST and SMTP_FROM in .env and set DEV_SHOW_RESET_CODE=false for real email delivery.")
     st.stop()
 token=st.session_state.token; st.session_state.last_activity=time.time()
 with st.sidebar:

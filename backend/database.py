@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, Text, func
+from sqlalchemy import create_engine, String, Integer, Float, DateTime, Text, ForeignKey, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 load_dotenv()
 URL=os.getenv("DATABASE_URL", "postgresql+psycopg://marginforge:change_me@localhost:5432/marginforge")
@@ -36,6 +36,16 @@ class PriceEvent(Base):
     old_price:Mapped[float]=mapped_column(Float,nullable=False)
     new_price:Mapped[float]=mapped_column(Float,nullable=False)
     reason:Mapped[str]=mapped_column(Text,nullable=False)
+    created_at:Mapped[object]=mapped_column(DateTime(timezone=True),server_default=func.now())
+class PasswordReset(Base):
+    __tablename__="password_resets"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id:Mapped[int]=mapped_column(Integer,ForeignKey("users.id",ondelete="CASCADE"),index=True,nullable=False)
+    method:Mapped[str]=mapped_column(String(16),nullable=False)
+    token_hash:Mapped[str]=mapped_column(String(64),index=True,nullable=False)
+    expires_at:Mapped[object]=mapped_column(DateTime(timezone=True),nullable=False)
+    attempts:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    used_at:Mapped[object|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at:Mapped[object]=mapped_column(DateTime(timezone=True),server_default=func.now())
 def get_db():
     db=SessionLocal()

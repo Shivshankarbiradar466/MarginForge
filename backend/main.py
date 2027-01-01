@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -7,9 +8,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 from dotenv import load_dotenv
 load_dotenv()
-from .database import initialize,get_db,SessionLocal,User,Product,PriceEvent
-from .security import hash_password,verify_password,make_token,read_token,limiter,register_limiter,ip
-from .schemas import RegisterIn,ProductIn,PriceIn,PriceApplyIn
+from .database import initialize,get_db,SessionLocal,User,Product,PriceEvent,PasswordReset
+from .security import hash_password,verify_password,make_token,read_token,limiter,register_limiter,forgot_limiter,reset_limiter,hash_reset_secret,verify_reset_secret,generate_otp,generate_reset_token,ip
+from .schemas import RegisterIn,ForgotPasswordIn,ResetPasswordIn,ProductIn,PriceIn,PriceApplyIn
+from .email_utils import send_reset_email,smtp_configured
 from .pricing import recommend,get_model
 security=HTTPBearer(auto_error=False)
 @asynccontextmanager
@@ -60,6 +62,82 @@ def login(request:Request,username:str,password:str,db:Session=Depends(get_db)):
     limiter.check(ip(request)); user=db.scalar(select(User).where(User.username==username))
     if not user or not verify_password(password,user.password_hash): raise HTTPException(401,detail="Invalid username or password")
     return {"access_token":make_token(user.username),"token_type":"bearer","username":user.username,"role":user.role,"expires_in":3600}
+@app.post("/auth/forgot-password")
+def forgot_password(request:Request,payload:ForgotPasswordIn,db:Session=Depends(get_db)):
+    forgot_limiter.check(ip(request))
+    ident=payload.identifier.lower()
+    user=db.scalar(select(User).where((func.lower(User.email)==ident)|(func.lower(User.username)==ident)))
+    method=payload.method
+    label="6-digit OTP" if method=="otp" else "password reset link"
+    generic={"status":"ok","method":method,"delivery":"email","message":f"If an account matches that email or username, a {label} has been sent to the registered email."}
+    if not user:
+        return generic
+    now=datetime.now(timezone.utc)
+    # Invalidate any previous unused reset tokens for this user
+    for existing in db.scalars(select(PasswordReset).where(PasswordReset.user_id==user.id,PasswordReset.used_at.is_(None))):
+        existing.used_at=now
+    if method=="otp":
+        secret_value=generate_otp()
+        ttl_minutes=15
+        reset_link=None
+    else:
+        secret_value=generate_reset_token()
+        ttl_minutes=30
+        base_url=os.getenv("APP_BASE_URL","http://localhost:8501").rstrip("/")
+        reset_link=f"{base_url}/?reset_token={secret_value}"
+    db.add(PasswordReset(user_id=user.id,method=method,token_hash=hash_reset_secret(secret_value),expires_at=now+timedelta(minutes=ttl_minutes)))
+    db.commit()
+    dev_show=os.getenv("DEV_SHOW_RESET_CODE","true").lower() in ("1","true","yes")
+    if smtp_configured():
+        sent,err=send_reset_email(user.email,user.username,method,otp=secret_value if method=="otp" else None,reset_link=reset_link)
+        if not sent:
+            # Never silently pretend email succeeded if SMTP failed in dev; log error message safely
+            if dev_show:
+                generic["delivery"]="dev_preview"
+                generic["email_error"]=err
+                generic["dev_preview"]={"otp":secret_value} if method=="otp" else {"reset_link":reset_link,"token":secret_value}
+        return generic
+    if dev_show:
+        generic["delivery"]="dev_preview"
+        generic["dev_preview"]={"otp":secret_value} if method=="otp" else {"reset_link":reset_link,"token":secret_value}
+    return generic
+@app.post("/auth/reset-password")
+def reset_password(request:Request,payload:ResetPasswordIn,db:Session=Depends(get_db)):
+    reset_limiter.check(ip(request))
+    now=datetime.now(timezone.utc)
+    def as_utc(dt):
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    if payload.method=="otp":
+        if not payload.identifier:
+            raise HTTPException(422,detail="Please enter your registered email or username")
+        ident=payload.identifier.lower()
+        user=db.scalar(select(User).where((func.lower(User.email)==ident)|(func.lower(User.username)==ident)))
+        if not user:
+            raise HTTPException(400,detail="Invalid or expired OTP")
+        rec=db.scalar(select(PasswordReset).where(PasswordReset.user_id==user.id,PasswordReset.method=="otp",PasswordReset.used_at.is_(None)).order_by(PasswordReset.id.desc()))
+        if not rec or as_utc(rec.expires_at)<now:
+            raise HTTPException(400,detail="Invalid or expired OTP")
+        if rec.attempts>=5:
+            rec.used_at=now; db.commit()
+            raise HTTPException(429,detail="Too many invalid OTP attempts. Request a new OTP.")
+        if not verify_reset_secret(payload.code_or_token,rec.token_hash):
+            rec.attempts+=1
+            if rec.attempts>=5: rec.used_at=now
+            db.commit()
+            raise HTTPException(400,detail="Invalid or expired OTP")
+    else:
+        token_hash=hash_reset_secret(payload.code_or_token)
+        rec=db.scalar(select(PasswordReset).where(PasswordReset.method=="link",PasswordReset.token_hash==token_hash,PasswordReset.used_at.is_(None)).order_by(PasswordReset.id.desc()))
+        if not rec or as_utc(rec.expires_at)<now:
+            raise HTTPException(400,detail="Invalid or expired reset link")
+        user=db.get(User,rec.user_id)
+        if not user:
+            raise HTTPException(400,detail="Invalid or expired reset link")
+    user.password_hash=hash_password(payload.new_password)
+    for open_rec in db.scalars(select(PasswordReset).where(PasswordReset.user_id==user.id,PasswordReset.used_at.is_(None))):
+        open_rec.used_at=now
+    db.commit()
+    return {"status":"password_reset","message":"Your password has been updated. You can now sign in with your new password."}
 @app.get("/auth/me")
 def me(user:User=Depends(current_user)): return {"username":user.username,"role":user.role}
 @app.get("/api/summary")

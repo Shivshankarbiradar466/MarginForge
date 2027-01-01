@@ -66,6 +66,7 @@ The training script reports holdout MAE/RMSE for units. These are not price-opti
 - PostgreSQL database via SQLAlchemy + psycopg
 - Password hashing with Argon2
 - JWT authentication, account registration (Argon2-hashed, standard `user` role), login/registration rate limiting, and API authentication
+- Forgot password & reset flow supporting user choice of **6-digit OTP** (15 min TTL, max 5 attempts) or **single-use reset link** (30 min TTL), hashed at rest with keyed SHA-256 and delivered via optional SMTP email (with local dev preview when SMTP is unset)
 - Product search, add product, stock and competitor price fields
 - Recommendation endpoint and user-triggered price apply
 - Price event audit trail
@@ -77,6 +78,8 @@ The training script reports holdout MAE/RMSE for units. These are not price-opti
 - `GET /health` — health check
 - `POST /auth/register` — create a new user account (JSON body: `username`, `email`, `password`; assigns role `user` and returns a bearer token)
 - `POST /auth/login?username=...&password=...` — login
+- `POST /auth/forgot-password` — request a password reset via `{"identifier": "...", "method": "otp" | "link"}`
+- `POST /auth/reset-password` — reset password via `{"method": "otp" | "link", "identifier": "...", "code_or_token": "...", "new_password": "..."}`
 - `GET /auth/me` — current user
 - `GET /api/summary` — dashboard summary (bearer token)
 - `GET /api/products?q=&limit=500` — product list

@@ -19,6 +19,36 @@ class RegisterIn(BaseModel):
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",v):
             raise ValueError("Please enter a valid email address")
         return v
+from typing import Literal
+from urllib.parse import urlparse, parse_qs
+class ForgotPasswordIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    identifier:str=Field(min_length=3,max_length=254)
+    method:Literal["otp","link"]="otp"
+    @field_validator("identifier")
+    @classmethod
+    def clean_identifier(cls,v:str)->str:
+        return v.strip()
+class ResetPasswordIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    method:Literal["otp","link"]="otp"
+    identifier:str|None=Field(default=None,max_length=254)
+    code_or_token:str=Field(min_length=4,max_length=512)
+    new_password:str=Field(min_length=8,max_length=128)
+    @field_validator("identifier")
+    @classmethod
+    def clean_opt_identifier(cls,v:str|None)->str|None:
+        return v.strip() if v else None
+    @field_validator("code_or_token")
+    @classmethod
+    def clean_code_or_token(cls,v:str)->str:
+        raw=v.strip()
+        # Allow users to paste the full reset link URL directly
+        if "reset_token=" in raw:
+            parsed=parse_qs(urlparse(raw).query)
+            if parsed.get("reset_token"):
+                return parsed["reset_token"][0].strip()
+        return raw
 class ProductIn(BaseModel):
     model_config=ConfigDict(extra="forbid")
     sku:str=Field(min_length=1,max_length=80)
