@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: marginforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: marginforge
+      POSTGRES_USER: marginforge
+      POSTGRES_PASSWORD: change_me
+    ports:
+      - "5432:5432"
+    volumes:
+      - marginforge_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marginforge -d marginforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  marginforge_pgdata:
