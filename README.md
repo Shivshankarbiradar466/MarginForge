@@ -65,7 +65,7 @@ The training script reports holdout MAE/RMSE for units. These are not price-opti
 ## Included features
 - PostgreSQL database via SQLAlchemy + psycopg
 - Password hashing with Argon2
-- JWT authentication, login attempt throttling and API authentication
+- JWT authentication, account registration (Argon2-hashed, standard `user` role), login/registration rate limiting, and API authentication
 - Product search, add product, stock and competitor price fields
 - Recommendation endpoint and user-triggered price apply
 - Price event audit trail
@@ -75,6 +75,7 @@ The training script reports holdout MAE/RMSE for units. These are not price-opti
 
 ## API endpoints
 - `GET /health` — health check
+- `POST /auth/register` — create a new user account (JSON body: `username`, `email`, `password`; assigns role `user` and returns a bearer token)
 - `POST /auth/login?username=...&password=...` — login
 - `GET /auth/me` — current user
 - `GET /api/summary` — dashboard summary (bearer token)

@@ -31,4 +31,5 @@ class Limiter:
             if len(q)>=8: raise HTTPException(429,detail="Too many login attempts. Wait five minutes.")
             q.append(now)
 limiter=Limiter()
+register_limiter=Limiter()
 def ip(request:Request): return request.client.host if request.client else "unknown"

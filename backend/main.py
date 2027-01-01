@@ -8,8 +8,8 @@ from sqlalchemy import select, func
 from dotenv import load_dotenv
 load_dotenv()
 from .database import initialize,get_db,SessionLocal,User,Product,PriceEvent
-from .security import hash_password,verify_password,make_token,read_token,limiter,ip
-from .schemas import ProductIn,PriceIn,PriceApplyIn
+from .security import hash_password,verify_password,make_token,read_token,limiter,register_limiter,ip
+from .schemas import RegisterIn,ProductIn,PriceIn,PriceApplyIn
 from .pricing import recommend,get_model
 security=HTTPBearer(auto_error=False)
 @asynccontextmanager
@@ -45,6 +45,16 @@ def current_user(creds:HTTPAuthorizationCredentials|None=Depends(security),db:Se
     return user
 @app.get("/health")
 def health(): return {"status":"ok","app":"MarginForge"}
+@app.post("/auth/register",status_code=201)
+def register(request:Request,payload:RegisterIn,db:Session=Depends(get_db)):
+    register_limiter.check(ip(request))
+    if db.scalar(select(User).where(func.lower(User.username)==payload.username.lower())):
+        raise HTTPException(409,detail="Username is already taken")
+    if db.scalar(select(User).where(func.lower(User.email)==payload.email.lower())):
+        raise HTTPException(409,detail="An account with that email already exists")
+    user=User(username=payload.username,email=payload.email,password_hash=hash_password(payload.password),role="user")
+    db.add(user); db.commit(); db.refresh(user)
+    return {"access_token":make_token(user.username),"token_type":"bearer","username":user.username,"email":user.email,"role":user.role,"expires_in":3600}
 @app.post("/auth/login")
 def login(request:Request,username:str,password:str,db:Session=Depends(get_db)):
     limiter.check(ip(request)); user=db.scalar(select(User).where(User.username==username))

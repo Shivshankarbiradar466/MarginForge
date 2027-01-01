@@ -27,7 +27,10 @@ def call(method,path,token=None,**kwargs):
     try:
         r=requests.request(method,API+path,headers=headers,timeout=12,**kwargs)
         if r.status_code>=400:
-            try: detail=r.json().get("detail",r.text)
+            try:
+                detail=r.json().get("detail",r.text)
+                if isinstance(detail,list):
+                    detail="; ".join(str(err.get("msg",err)) for err in detail)
             except Exception: detail=r.text
             st.error(str(detail)); return None
         return r.json()
@@ -41,23 +44,50 @@ if not st.session_state.token:
     _,center,_=st.columns([1,1.15,1])
     with center:
         st.markdown('<div class="mf-hero"><div class="mf-eyebrow">DYNAMIC PRICING & MARGIN INTELLIGENCE</div><h1>Margin<span style="color:#54e1c1">Forge</span></h1><p>Make every price a smarter business decision.</p></div>',unsafe_allow_html=True)
-        with st.form("login"):
-            st.subheader("Welcome back")
-            username=st.text_input("Username",placeholder="Your username")
-            password=st.text_input("Password",type="password",placeholder="Your password")
-            submitted=st.form_submit_button("Sign in securely",use_container_width=True)
-        if submitted:
-            result=call("POST","/auth/login",params={"username":username,"password":password})
-            if result:
-                st.session_state.token=result["access_token"]; st.session_state.username=result["username"]; st.session_state.last_activity=time.time(); st.rerun()
-        st.caption("Demo admin is created on first API startup. Change credentials in .env before real use.")
+        sign_in_tab,sign_up_tab=st.tabs(["Sign in","Create account"])
+        with sign_in_tab:
+            with st.form("login"):
+                st.subheader("Welcome back")
+                username=st.text_input("Username",placeholder="Your username")
+                password=st.text_input("Password",type="password",placeholder="Your password")
+                submitted=st.form_submit_button("Sign in securely",use_container_width=True)
+            if submitted:
+                result=call("POST","/auth/login",params={"username":username,"password":password})
+                if result:
+                    st.session_state.token=result["access_token"]; st.session_state.username=result["username"]; st.session_state.role=result.get("role","user"); st.session_state.last_activity=time.time(); st.rerun()
+            st.caption("Demo admin is created on first API startup. Change credentials in .env before real use.")
+        with sign_up_tab:
+            with st.form("register"):
+                st.subheader("Create your account")
+                new_username=st.text_input("Username",placeholder="Choose a username (3+ characters)")
+                new_email=st.text_input("Email",placeholder="you@example.com")
+                new_password=st.text_input("Password",type="password",placeholder="Minimum 8 characters")
+                confirm_password=st.text_input("Confirm password",type="password",placeholder="Re-enter your password")
+                registered=st.form_submit_button("Create account",use_container_width=True)
+            if registered:
+                u=new_username.strip(); e=new_email.strip()
+                if not u or not e or not new_password:
+                    st.warning("Username, email, and password are required.")
+                elif len(u)<3:
+                    st.warning("Username must be at least 3 characters.")
+                elif "@" not in e or "." not in e.split("@")[-1]:
+                    st.warning("Please enter a valid email address.")
+                elif len(new_password)<8:
+                    st.warning("Password must be at least 8 characters.")
+                elif new_password!=confirm_password:
+                    st.warning("Passwords do not match.")
+                else:
+                    result=call("POST","/auth/register",json={"username":u,"email":e,"password":new_password})
+                    if result:
+                        st.session_state.token=result["access_token"]; st.session_state.username=result["username"]; st.session_state.role=result.get("role","user"); st.session_state.last_activity=time.time(); st.rerun()
+            st.caption("New accounts are created with standard user access and Argon2 password hashing.")
     st.stop()
 token=st.session_state.token; st.session_state.last_activity=time.time()
 with st.sidebar:
     st.markdown("## ◈ MarginForge")
     st.caption("ADAPTIVE PRICING INTELLIGENCE")
     page=st.radio("Workspace",["Overview","Products & Pricing","Price History","Add Product","Settings"],label_visibility="collapsed")
-    st.divider(); st.caption(f"Signed in as {st.session_state.get('username','admin')}")
+    st.divider(); st.caption(f"Signed in as {st.session_state.get('username','admin')} ({st.session_state.get('role','user')})")
     if st.button("Sign out",use_container_width=True): st.session_state.token=None; st.rerun()
 st.markdown('<div class="mf-hero"><div class="mf-eyebrow">LIVE PRICING WORKSPACE</div><h1>Smarter pricing.<br><span style="color:#54e1c1">Stronger margins.</span></h1><p>Demand signals, inventory context and competitor benchmarks in one decision space.</p></div>',unsafe_allow_html=True)
 summary=call("GET","/api/summary",token)

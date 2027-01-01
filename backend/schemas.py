@@ -1,4 +1,24 @@
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+import re
+class RegisterIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    username:str=Field(min_length=3,max_length=80)
+    email:str=Field(min_length=5,max_length=254)
+    password:str=Field(min_length=8,max_length=128)
+    @field_validator("username")
+    @classmethod
+    def valid_username(cls,v:str)->str:
+        v=v.strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]+",v):
+            raise ValueError("Username may only contain letters, numbers, dots, underscores, and hyphens")
+        return v
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls,v:str)->str:
+        v=v.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",v):
+            raise ValueError("Please enter a valid email address")
+        return v
 class ProductIn(BaseModel):
     model_config=ConfigDict(extra="forbid")
     sku:str=Field(min_length=1,max_length=80)
