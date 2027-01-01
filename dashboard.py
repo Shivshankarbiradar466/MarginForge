@@ -48,8 +48,8 @@ if not st.session_state.token:
         with sign_in_tab:
             with st.form("login"):
                 st.subheader("Welcome back")
-                username=st.text_input("Username",placeholder="Your username")
-                password=st.text_input("Password",type="password",placeholder="Your password")
+                username=st.text_input("Username",placeholder="Your username",key="login_username")
+                password=st.text_input("Password",type="password",placeholder="Your password",key="login_password")
                 submitted=st.form_submit_button("Sign in securely",use_container_width=True)
             if submitted:
                 result=call("POST","/auth/login",params={"username":username,"password":password})
@@ -59,10 +59,10 @@ if not st.session_state.token:
         with sign_up_tab:
             with st.form("register"):
                 st.subheader("Create your account")
-                new_username=st.text_input("Username",placeholder="Choose a username (3+ characters)")
-                new_email=st.text_input("Email",placeholder="you@example.com")
-                new_password=st.text_input("Password",type="password",placeholder="Minimum 8 characters")
-                confirm_password=st.text_input("Confirm password",type="password",placeholder="Re-enter your password")
+                new_username=st.text_input("Username",placeholder="Choose a username (3+ characters)",key="register_username")
+                new_email=st.text_input("Email",placeholder="you@example.com",key="register_email")
+                new_password=st.text_input("Password",type="password",placeholder="Minimum 8 characters",key="register_password")
+                confirm_password=st.text_input("Confirm password",type="password",placeholder="Re-enter your password",key="register_confirm_password")
                 registered=st.form_submit_button("Create account",use_container_width=True)
             if registered:
                 u=new_username.strip(); e=new_email.strip()
